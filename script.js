@@ -21,19 +21,46 @@
     image.fetchPriority = priority;
     const entry = { image, ready: false, failed: false, used: performance.now() };
     frameCache.set(index, entry);
-    image.onload = () => { entry.ready = true; requestRender(); };
-    image.onerror = () => { entry.failed = true; requestRender(); };
+    image.onload = () => {
+      const markReady = () => {
+        if (entry.cancelled) return;
+        entry.ready = true;
+        requestRender();
+      };
+      if (typeof image.decode === 'function') image.decode().then(markReady, markReady);
+      else markReady();
+    };
+    image.onerror = () => {
+      if (entry.cancelled) return;
+      entry.failed = true;
+      requestRender();
+    };
     image.src = `public/frames/frame-${String(index + 1).padStart(4, '0')}.jpg`;
     return entry;
   }
   function warmFrames(center, direction) {
-    // Keep a small, nearby decode window. The full 442-frame sequence is requested as needed,
-    // avoiding hundreds of simultaneous image decodes on memory-constrained phones.
-    // Request the exact current frame first, then the adjacent frame used for interpolation.
+    // Cancel obsolete in-flight prefetches after a fast scroll so they cannot crowd out
+    // the frames at the visitor's current position.
+    for (const [index, entry] of frameCache) {
+      if (!entry.ready && !entry.failed && Math.abs(index - center) > 12) {
+        entry.cancelled = true;
+        entry.image.onload = null;
+        entry.image.onerror = null;
+        entry.image.removeAttribute('src');
+        frameCache.delete(index);
+      }
+    }
+    // Request the exact current frame first, then its neighbor for interpolation.
     getFrame(center, 'high');
     getFrame(center + 1, 'high');
-    for (let distance = 2; distance <= 7; distance++) getFrame(center + direction * distance, 'low');
-    for (let distance = 1; distance <= 2; distance++) getFrame(center - direction * distance, 'low');
+    // Maintain a small decode window; avoid hundreds of simultaneous image decodes on phones.
+    const preloadOrder = [];
+    for (let distance = 2; distance <= 7; distance++) preloadOrder.push(center + direction * distance);
+    for (let distance = 1; distance <= 2; distance++) preloadOrder.push(center - direction * distance);
+    for (const index of preloadOrder) {
+      if (frameCache.size >= 20) break;
+      getFrame(index, 'low');
+    }
     if (frameCache.size > 22) {
       const removable = [...frameCache.entries()]
         .filter(([index, entry]) => Math.abs(index - center) > 2 && (entry.ready || entry.failed))
