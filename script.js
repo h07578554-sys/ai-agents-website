@@ -6,16 +6,19 @@
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let width = 0, height = 0, dpr = 1, scheduled = false;
   let lastFrame = 0;
+  let lastDrawnImage = null;
 
-  function getFrame(index) {
+  function getFrame(index, priority = 'low') {
     if (index < 0 || index >= frameCount) return null;
     if (frameCache.has(index)) {
       const cached = frameCache.get(index);
       cached.used = performance.now();
+      if (!cached.ready && !cached.failed && priority === 'high') cached.image.fetchPriority = 'high';
       return cached;
     }
     const image = new Image();
     image.decoding = 'async';
+    image.fetchPriority = priority;
     const entry = { image, ready: false, failed: false, used: performance.now() };
     frameCache.set(index, entry);
     image.onload = () => { entry.ready = true; requestRender(); };
@@ -26,9 +29,11 @@
   function warmFrames(center, direction) {
     // Keep a small, nearby decode window. The full 442-frame sequence is requested as needed,
     // avoiding hundreds of simultaneous image decodes on memory-constrained phones.
-    const low = Math.max(0, center - (direction < 0 ? 9 : 3));
-    const high = Math.min(frameCount - 1, center + (direction < 0 ? 3 : 9));
-    for (let index = low; index <= high; index++) getFrame(index);
+    // Request the exact current frame first, then the adjacent frame used for interpolation.
+    getFrame(center, 'high');
+    getFrame(center + 1, 'high');
+    for (let distance = 2; distance <= 7; distance++) getFrame(center + direction * distance, 'low');
+    for (let distance = 1; distance <= 2; distance++) getFrame(center - direction * distance, 'low');
     if (frameCache.size > 22) {
       const removable = [...frameCache.entries()]
         .filter(([index, entry]) => Math.abs(index - center) > 2 && (entry.ready || entry.failed))
@@ -58,7 +63,6 @@
   function render() {
     scheduled = false;
     if (!width || !height) return;
-    ctx.clearRect(0, 0, width, height);
     const total = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
     const progress = reducedMotion.matches ? 0 : Math.max(0, Math.min(1, window.scrollY / total));
     const framePosition = progress * (frameCount - 1);
@@ -67,19 +71,24 @@
     const direction = frameIndex < lastFrame ? -1 : 1;
     lastFrame = frameIndex;
     warmFrames(frameIndex, direction);
-    const current = getFrame(frameIndex);
-    const next = getFrame(Math.min(frameCount - 1, frameIndex + 1));
+    const current = getFrame(frameIndex, 'high');
+    const next = getFrame(Math.min(frameCount - 1, frameIndex + 1), 'high');
     let base = current?.ready ? current.image : null;
     let adjacent = next?.ready ? next.image : null;
     if (!base || (current?.failed && !adjacent)) {
       const nearest = [...frameCache.entries()]
         .filter(([, entry]) => entry.ready)
         .sort((a, b) => Math.abs(a[0] - framePosition) - Math.abs(b[0] - framePosition))[0];
-      base = nearest?.[1].image || base;
+      base = nearest?.[1].image || lastDrawnImage || base;
       adjacent = null;
     }
+    // Keep the previous decoded image visible if a fast scroll outruns network decoding.
+    // This avoids clearing the whole cinematic layer while its next target frame is in flight.
+    if (!base) return;
+    ctx.clearRect(0, 0, width, height);
     paint(base, 1);
     if (adjacent && adjacent !== base && !reducedMotion.matches) paint(adjacent, fraction);
+    lastDrawnImage = adjacent && fraction >= .5 ? adjacent : base;
     ctx.globalAlpha = 1;
   }
   function requestRender() {
