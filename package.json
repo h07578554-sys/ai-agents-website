@@ -1,0 +1,11 @@
+{
+  "name": "ai-agents-website",
+  "version": "1.0.0",
+  "description": "Premium AI AGENTS company website and consultation request backend",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
