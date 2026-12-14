@@ -1,7 +1,4 @@
 (() => {
-  const form = document.querySelector("#consultation-form");
-  const formStatus = document.querySelector("#form-status");
-  const dateField = document.querySelector("#preferred-date");
   const year = document.querySelector("#current-year");
   const menuButton = document.querySelector(".menu-toggle");
   const navigation = document.querySelector("#primary-navigation");
@@ -19,13 +16,6 @@
 
   if (year) year.textContent = String(new Date().getFullYear());
 
-  const localDate = () => {
-    const now = new Date();
-    now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
-    return now.toISOString().slice(0, 10);
-  };
-  if (dateField) dateField.min = localDate();
-
   if (menuButton && navigation) {
     const closeMenu = () => {
       menuButton.setAttribute("aria-expanded", "false");
@@ -41,74 +31,6 @@
     navigation.querySelectorAll("a").forEach((link) => link.addEventListener("click", closeMenu));
     document.addEventListener("keydown", (event) => { if (event.key === "Escape") closeMenu(); });
     window.addEventListener("resize", () => { if (window.innerWidth > 760) closeMenu(); }, { passive: true });
-  }
-
-  if (form && formStatus) {
-    const showEmailFallback = (payload) => {
-      const details = [
-        `Name: ${payload.name}`,
-        `Email: ${payload.email}`,
-        `Phone: ${payload.phone}`,
-        `Business: ${payload.businessName}`,
-        `Industry: ${payload.industry}`,
-        `Service: ${payload.service}`,
-        `Preferred date: ${payload.preferredDate}`,
-        `Preferred time: ${payload.preferredTime}`,
-        `What they would like to improve: ${payload.requirements || "Not provided"}`,
-      ].join("\r\n");
-      const emailLink = document.createElement("a");
-      emailLink.href = `mailto:agenticai1635@gmail.com?subject=${encodeURIComponent("Consultation request — AI AGENTS")}&body=${encodeURIComponent(details)}`;
-      emailLink.textContent = "Open an email draft to send your request";
-      formStatus.replaceChildren(
-        document.createTextNode("This GitHub Pages site has no request service configured, so your request has not been sent. "),
-        emailLink,
-      );
-    };
-
-    form.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      formStatus.textContent = "";
-      formStatus.classList.remove("is-error");
-      form.classList.add("was-validated");
-      if (!form.reportValidity()) return;
-
-      const button = form.querySelector("button[type='submit']");
-      const buttonText = button.querySelector("span");
-      const originalText = buttonText.textContent;
-      button.disabled = true;
-      buttonText.textContent = "Sending request…";
-
-      try {
-        const formData = new FormData(form);
-        const payload = Object.fromEntries(formData.entries());
-        const response = await fetch(new URL("api/consultations", document.baseURI), {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Accept: "application/json" },
-          body: JSON.stringify(payload),
-        });
-        const result = await response.json().catch(() => ({}));
-        if (!response.ok && response.status === 404) {
-          showEmailFallback(payload);
-          return;
-        }
-        if (!response.ok) throw new Error(result.message || "We couldn’t send that request just now.");
-
-        form.reset();
-        form.classList.remove("was-validated");
-        if (dateField) dateField.min = localDate();
-        formStatus.textContent = "Request received. Our team will follow up to confirm a suitable time.";
-      } catch (error) {
-        if (error instanceof TypeError) {
-          showEmailFallback(Object.fromEntries(new FormData(form).entries()));
-        } else {
-          formStatus.classList.add("is-error");
-          formStatus.textContent = error.message;
-        }
-      } finally {
-        button.disabled = false;
-        buttonText.textContent = originalText;
-      }
-    });
   }
 
   if (!canvas || !context || !track || !stage) return;
